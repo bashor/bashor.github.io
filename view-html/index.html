@@ -219,12 +219,14 @@
 <body>
 
   <header>
-    <label class="file-btn">
+    <label class="file-btn" id="openFileControl">
       <span>Open HTML File</span>
       <input type="file" id="fileInput" accept=".html,.htm,text/html" />
     </label>
 
-    <div class="url-box">
+    <button type="button" id="btnClose" class="file-btn hidden">Close</button>
+
+    <div class="url-box" id="urlControl">
       <input type="url" id="urlInput" placeholder="https://example.com/page.html" spellcheck="false" autocapitalize="off" autocomplete="off" enterkeyhint="go" aria-label="URL of an HTML page" />
       <button type="button" id="btnOpenUrl">Open URL</button>
     </div>
@@ -262,6 +264,36 @@
     const iframeViewer = document.getElementById('iframeViewer');
     const shadowHost = document.getElementById('shadow-host');
     const dropArea = document.getElementById('dropArea');
+    const openFileControl = document.getElementById('openFileControl');
+    const urlControl = document.getElementById('urlControl');
+    const btnClose = document.getElementById('btnClose');
+
+    // While content is shown, the open controls are replaced by a Close button
+    function setContentShown(shown) {
+      openFileControl.classList.toggle('hidden', shown);
+      urlControl.classList.toggle('hidden', shown);
+      btnClose.classList.toggle('hidden', !shown);
+    }
+
+    function clearViewer() {
+      currentHtml = '';
+      iframeViewer.classList.add('hidden');
+      iframeViewer.srcdoc = '';
+      shadowHost.classList.add('hidden');
+      shadowRoot.innerHTML = '';
+      placeholder.classList.remove('hidden');
+      setContentShown(false);
+    }
+
+    function closeContent() {
+      loadToken++; // drop any load still in progress
+      clearViewer();
+      loadError.classList.add('hidden');
+      fileNameDisplay.textContent = 'Nothing loaded';
+      fileInput.value = ''; // allow picking the same file again
+      urlInput.value = '';
+      history.replaceState(null, '', location.pathname + location.search);
+    }
 
     let currentHtml = '';
     let loadToken = 0; // superseeded async loads are dropped
@@ -273,6 +305,7 @@
 
       placeholder.classList.add('hidden');
       loadError.classList.add('hidden');
+      setContentShown(true);
 
       if (renderMode === 'iframe') {
         shadowHost.classList.add('hidden');
@@ -395,9 +428,9 @@
     }
 
     function showError(message) {
+      clearViewer();
       loadError.textContent = message;
       loadError.classList.remove('hidden');
-      placeholder.classList.remove('hidden');
     }
 
     function normalizeUrl(value) {
@@ -488,6 +521,8 @@
       const value = urlInput.value.trim();
       if (value) fetchAndOpenUrl(value);
     });
+
+    btnClose.addEventListener('click', closeContent);
 
     urlInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') btnOpenUrl.click();
