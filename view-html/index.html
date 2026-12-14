@@ -39,7 +39,27 @@
       align-items: center;
       gap: 10px;
       z-index: 10;
-      transition: margin-top 0.2s ease;
+    }
+
+    /* While content is shown the document itself scrolls (the iframe is
+       sized to its content), so the top bar scrolls away with the page and
+       mobile browsers such as iOS Safari can collapse their own toolbars,
+       which they only do for document scrolling. */
+    body.has-content {
+      height: auto;
+      min-height: 100vh;
+      overflow: visible;
+    }
+
+    body.has-content main {
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+
+    body.has-content iframe {
+      height: auto;
+      flex: 1 0 auto;
     }
 
     /* Compact top bar while content is shown */
@@ -291,30 +311,50 @@
       openFileControl.classList.toggle('hidden', shown);
       urlControl.classList.toggle('hidden', shown);
       btnClose.classList.toggle('hidden', !shown);
-      if (!shown) setHeaderHidden(false);
     }
 
-    // Top bar slides away when content is scrolled down and returns only
-    // once it is scrolled back to the very top
-    const header = document.querySelector('header');
-    let headerHidden = false;
+    // Appended to the iframe document: reports its content height so the
+    // iframe can be grown to fit it. Uses postMessage because remote pages
+    // are cross-origin and cannot be measured from here.
+    const HEIGHT_REPORTER = '<script>(function(){' +
+      'function s(){var d=document.documentElement,b=document.body;' +
+      'parent.postMessage({viewHtmlHeight:Math.max(d.scrollHeight,b?b.scrollHeight:0)},"*")}' +
+      'addEventListener("load",s);' +
+      'if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body)}' +
+      's()})()<\/script>';
 
-    function setHeaderHidden(hidden) {
-      if (hidden === headerHidden) return;
-      headerHidden = hidden;
-      header.style.marginTop = hidden ? -header.offsetHeight + 'px' : '';
-    }
+    // Grow-only sizing. Pages sized in vh units (e.g. body{min-height:100vh}
+    // plus margins) grow by the same amount every time the iframe grows;
+    // repeated identical growth is detected and sizing stops.
+    let sizing;
 
-    function makeScrollHandler(getScrollY) {
-      return () => {
-        const y = getScrollY();
-        if (y <= 1) setHeaderHidden(false);
-        else if (y > 20) setHeaderHidden(true); // small dead zone avoids flicker
-      };
+    function resetSizing() {
+      sizing = { lastDelta: 0, repeats: 0, stopped: false };
+      iframeViewer.style.minHeight = '';
     }
+    resetSizing();
+
+    window.addEventListener('message', (e) => {
+      if (e.source !== iframeViewer.contentWindow || !e.data || typeof e.data.viewHtmlHeight !== 'number') return;
+      if (sizing.stopped) return;
+      const height = Math.ceil(e.data.viewHtmlHeight);
+      const delta = height - iframeViewer.clientHeight;
+      if (delta <= 1) return;
+      if (delta === sizing.lastDelta) {
+        if (++sizing.repeats >= 3) {
+          sizing.stopped = true;
+          return;
+        }
+      } else {
+        sizing.lastDelta = delta;
+        sizing.repeats = 0;
+      }
+      iframeViewer.style.minHeight = height + 'px';
+    });
 
     function clearViewer() {
       currentHtml = '';
+      resetSizing();
       iframeViewer.classList.add('hidden');
       iframeViewer.srcdoc = '';
       shadowHost.classList.add('hidden');
@@ -344,12 +384,14 @@
       placeholder.classList.add('hidden');
       loadError.classList.add('hidden');
       setContentShown(true);
+      resetSizing();
+      window.scrollTo(0, 0);
 
       if (renderMode === 'iframe') {
         shadowHost.classList.add('hidden');
         shadowRoot.innerHTML = '';
         iframeViewer.classList.remove('hidden');
-        iframeViewer.srcdoc = currentHtml;
+        iframeViewer.srcdoc = currentHtml + HEIGHT_REPORTER;
       } else {
         iframeViewer.classList.add('hidden');
         iframeViewer.srcdoc = '';
@@ -561,22 +603,6 @@
     });
 
     btnClose.addEventListener('click', closeContent);
-
-    // Scroll inside the iframe is only observable for local files: remote
-    // pages are cross-origin (no allow-same-origin), so the top bar just
-    // stays compact for them.
-    iframeViewer.addEventListener('load', () => {
-      setHeaderHidden(false);
-      try {
-        const win = iframeViewer.contentWindow;
-        win.addEventListener('scroll', makeScrollHandler(() => win.scrollY), { passive: true });
-      } catch (err) {
-        // Cross-origin content
-      }
-    });
-
-    // Shadow DOM mode scrolls the main area itself
-    dropArea.addEventListener('scroll', makeScrollHandler(() => dropArea.scrollTop), { passive: true });
 
     urlInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') btnOpenUrl.click();
