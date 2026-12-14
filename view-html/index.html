@@ -39,6 +39,23 @@
       align-items: center;
       gap: 10px;
       z-index: 10;
+      transition: margin-top 0.2s ease;
+    }
+
+    /* Compact top bar while content is shown */
+    body.has-content header {
+      padding: 4px 10px;
+      gap: 8px;
+    }
+
+    body.has-content .file-btn {
+      padding: 4px 10px;
+      font-size: 13px;
+      border-radius: 6px;
+    }
+
+    body.has-content .meta {
+      font-size: 12px;
     }
 
     .file-btn {
@@ -270,9 +287,30 @@
 
     // While content is shown, the open controls are replaced by a Close button
     function setContentShown(shown) {
+      document.body.classList.toggle('has-content', shown);
       openFileControl.classList.toggle('hidden', shown);
       urlControl.classList.toggle('hidden', shown);
       btnClose.classList.toggle('hidden', !shown);
+      if (!shown) setHeaderHidden(false);
+    }
+
+    // Top bar slides away when content is scrolled down and returns only
+    // once it is scrolled back to the very top
+    const header = document.querySelector('header');
+    let headerHidden = false;
+
+    function setHeaderHidden(hidden) {
+      if (hidden === headerHidden) return;
+      headerHidden = hidden;
+      header.style.marginTop = hidden ? -header.offsetHeight + 'px' : '';
+    }
+
+    function makeScrollHandler(getScrollY) {
+      return () => {
+        const y = getScrollY();
+        if (y <= 1) setHeaderHidden(false);
+        else if (y > 20) setHeaderHidden(true); // small dead zone avoids flicker
+      };
     }
 
     function clearViewer() {
@@ -523,6 +561,22 @@
     });
 
     btnClose.addEventListener('click', closeContent);
+
+    // Scroll inside the iframe is only observable for local files: remote
+    // pages are cross-origin (no allow-same-origin), so the top bar just
+    // stays compact for them.
+    iframeViewer.addEventListener('load', () => {
+      setHeaderHidden(false);
+      try {
+        const win = iframeViewer.contentWindow;
+        win.addEventListener('scroll', makeScrollHandler(() => win.scrollY), { passive: true });
+      } catch (err) {
+        // Cross-origin content
+      }
+    });
+
+    // Shadow DOM mode scrolls the main area itself
+    dropArea.addEventListener('scroll', makeScrollHandler(() => dropArea.scrollTop), { passive: true });
 
     urlInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') btnOpenUrl.click();
